@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Redraw assets/pond-contributions.svg from GitHub's contribution calendar: ./contributions.py (needs a signed-in gh)."""
+"""Redraw the calendar in assets/pond-contributions.svg from GitHub's own: ./contributions.py (needs a signed-in gh)."""
 import json
 import subprocess
 from pathlib import Path
@@ -8,9 +8,9 @@ from xml.dom import minidom
 ASSETS = Path(__file__).parent / "assets"
 GLYPHS = json.loads((ASSETS / "glyphs.json").read_text())  # written by pond.py
 WATER, SOFT, DIM = "#181914", "#c9c5bc", "#97948b"  # as in pond.py
-SHADES = {"NONE": "#282720", "FIRST_QUARTILE": "#74421d", "SECOND_QUARTILE": "#b8601f", "THIRD_QUARTILE": "#f0a04b",
+SHADES = {"NONE": "#f4f1ea12", "FIRST_QUARTILE": "#74421d", "SECOND_QUARTILE": "#b8601f", "THIRD_QUARTILE": "#f0a04b",
           "FOURTH_QUARTILE": "#f4f1ea"}
-W, H, LEFT, TOP = 846, 236, 56, 88
+W, LEFT, TOP = 846, 56, 88
 QUERY = """{user(login: "AnubhavBayard") {contributionsCollection {contributionCalendar {
   totalContributions weeks {contributionDays {date weekday contributionCount contributionLevel}}}}}}"""
 
@@ -50,16 +50,15 @@ def chart(calendar):
     # Water-coloured letters cut into the squares, like the scales of the koi.
     letters = "".join(text((i % 4) * step + box / 2, (i // 4) * step + box / 2 + 3, 8, ch, WATER, 0.5)
                       for i, ch in enumerate("SX%SX%SX%SXS"))
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
-<pattern id="cut" x="{LEFT}" y="{TOP}" width="{4 * step}" height="{3 * step}" patternUnits="userSpaceOnUse"><g opacity=".5">{letters}</g></pattern>
-<rect width="{W}" height="{H}" rx="16" fill="{WATER}"/>
+    return f'''<pattern id="scales" x="{LEFT}" y="{TOP}" width="{4 * step}" height="{3 * step}" patternUnits="userSpaceOnUse"><g opacity=".5">{letters}</g></pattern>
 {"".join(out)}
-<rect x="{LEFT}" y="{TOP}" width="{W - 2 * LEFT}" height="{7 * step}" fill="url(#cut)"/>
-</svg>
-'''
+<rect x="{LEFT}" y="{TOP}" width="{W - 2 * LEFT}" height="{7 * step}" fill="url(#scales)"/>'''
 
 
 reply = subprocess.run(["gh", "api", "graphql", "-f", f"query={QUERY}"], check=True, capture_output=True, text=True).stdout
-svg = chart(json.loads(reply)["data"]["user"]["contributionsCollection"]["contributionCalendar"])
+calendar = json.loads(reply)["data"]["user"]["contributionsCollection"]["contributionCalendar"]
+picture = ASSETS / "pond-contributions.svg"  # pond.py draws the box and its koi
+above, _, below = picture.read_text().split("<!--calendar-->")
+svg = "<!--calendar-->".join([above, chart(calendar), below])
 minidom.parseString(svg)
-(ASSETS / "pond-contributions.svg").write_text(svg)
+picture.write_text(svg)

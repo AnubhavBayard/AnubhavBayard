@@ -14,11 +14,13 @@ from PIL import Image, ImageSequence
 ROOT = Path(__file__).parent
 FONTS = Path.home() / ".local/share/fonts/JetBrainsMonoNerd"
 WATER = "#181914"
-W, H, STRIP = 846, 1092, 78
-TOP = 400  # one pond spans y = TOP to H, seen through two boxes
-INTRO, REST = (TOP, 824), (816, H)
+W = 846
+# One pond, seen through three boxes. The lower part of the second holds the links.
+INTRO, REST, CALENDAR = (400, 824), (816, 1170), (1186, 1422)
+LINKS_TOP = 1092
 CW, CH = 7, 8  # one pixel of the pond
-FRAMES, LOOP = 160, 16  # 10 fps, so a frame is an exact 0.625% of the loop
+FRAMES, LOOP = 160, 16  # 10 fps
+REEL = 130  # cells from one frame to the next on the film strip, wider than the box
 
 LINKS = [
     ("portfolio", "Portfolio", "https://portfolio-plum-nine-t83py48y94.vercel.app/"),
@@ -58,15 +60,19 @@ KOI = [
     ((560, 810), (230, 90), (40, 26), 5.2, 1, 175, 0, (AMBER, ORANGE)),
     ((330, 950), (260, 80), (50, 16), 0.4, -1, 190, 1, (RED, ORANGE)),
     ((690, 600), (110, 90), (20, 40), 5.0, 1, 155, 1, (ORANGE, AMBER)),
+    ((570, 1115), (240, 75), (40, 14), 1.0, 1, 185, 0, (ORANGE, RED)),
+    ((280, 1150), (230, 80), (30, 14), 3.0, -1, 190, 0, (AMBER, ORANGE)),
+    ((610, 1290), (240, 90), (40, 16), 5.5, 1, 180, 0, (RED, ORANGE)),
+    ((270, 1320), (230, 75), (40, 14), 2.0, -1, 175, 0, (ORANGE, AMBER)),
 ]
 # Where each droplet lands, and the second it hits the water.
 DROPS = [((610, 540), 0.6), ((170, 462), 2.9), ((750, 700), 5.0), ((440, 455), 7.3), ((560, 750), 9.4),
-         ((770, 490), 11.6), ((650, 620), 13.9)]
+         ((770, 490), 11.6), ((650, 620), 13.9), ((575, 1040), 3.9), ((570, 910), 10.4), ((400, 1398), 7.0)]
 FALL = 0.5  # seconds in the air
 SPLASH, FADE = "#a9c4cc", [0.9, 0.55, 0.3, 0.14]
 
 STAR, CELL = (676, 962), 5.5  # centre of the star, and the size of one character in it
-SPINS, SPIN = 25, 1.8  # frames and seconds per half turn, after which the star looks the same again
+SPINS, SPIN = 18, 1.8  # frames and seconds per half turn; 10 fps like the koi, so both repaint together
 SHADES = ".=/10"  # darkest face to brightest
 
 
@@ -134,12 +140,12 @@ def koi_cells(n, koi, frame):
 
 
 def depth(col, row):
-    """How far text pushes a koi down at this cell: 0 none, 1 some, 2 most, 3 out of sight."""
+    """How far text pushes a koi down at this cell: 0 none, 1 some, 2 most."""
     x, y = col * CW, row * CH
-    if y > H - 24:
-        return 3
-    if y > 832:
-        return 2
+    if y >= CALENDAR[0]:
+        return 1 if 200 < x < 600 and not 60 < y - CALENDAR[0] < 190 else 2  # brighter only where the box is empty
+    if y >= REST[0]:
+        return 2 if x < 520 else 1
     if 484 < y <= 796:
         edge = 520 if y < 626 else 470
         return 2 if x < edge else 1 if x < edge + 28 else 0
@@ -196,7 +202,7 @@ def frame_svg(frame, y0, y1):
     for n, koi in sorted(enumerate(KOI), key=lambda k: -k[1][6]):
         for col, row, colour in koi_cells(n, koi, frame):
             level = max(depth(col, row), 2 * koi[6])
-            if level < 3 and 0 <= col <= W // CW and y0 <= row * CH < y1:
+            if 0 <= col <= W // CW and y0 <= row * CH < y1:
                 pond[col, row] = level, colour
     layers = {}
     for cell, key in pond.items():
@@ -208,7 +214,7 @@ def frame_svg(frame, y0, y1):
         if 0 <= col <= W // CW and y0 <= row * CH < y1:
             spray.setdefault(level, []).append((col, row))
     out += [f'<path class="w w{level}" d="{runs(cells)}"/>' for level, cells in sorted(spray.items())]
-    return f'<g class="f" style="animation-delay:{frame * LOOP / FRAMES - LOOP:.1f}s">{"".join(out)}</g>'
+    return f'<g transform="translate({frame * REEL})">{"".join(out)}</g>'
 
 
 def text(x, y, size, words, fill, weight="Regular", anchor=0):
@@ -280,7 +286,18 @@ def stack():
         svg, width = text(at, y, 18, item, BRIGHT, "Medium")
         out.append(svg)
         at += width
+    # The box and its links are views of one file, so a koi swimming across them never tears.
+    out.append(f'<view id="stack" viewBox="0 {REST[0]} {W} {LINKS_TOP - REST[0]}"/>')
+    for i, (label, alt, _) in enumerate(LINKS):
+        w = W / 4
+        svg, width = text((i + 0.5) * w, LINKS_TOP + 34, 18, label, BRIGHT, "Medium", 0.5)
+        out.append(f'{svg}<path d="M{(i + 0.5) * w - width / 2:.1f} {LINKS_TOP + 41.5}h{width:.1f}" stroke="{DIM}"/>'
+                   f'<view id="{view(alt)}" viewBox="{i * w} {LINKS_TOP} {w} {REST[1] - LINKS_TOP}"/>')
     return "".join(out)
+
+
+def view(alt):
+    return alt.split()[0].lower()
 
 
 def star():
@@ -321,8 +338,12 @@ def star():
             f'<g id="star" fill="none">{paths}</g></svg>')
 
 
-def pond_svg(y0, y1, content, below=0):
-    """One box: the pond from y0 to y1 with content on top. below hides the lower corners when links join on."""
+def pond_svg(y0, y1, content):
+    """One box: the pond from y0 to y1 with content on top.
+
+    The koi frames lie side by side on a strip that jumps left one frame at a time. One moving strip costs the
+    browser far less than 160 frames blinking on and off.
+    """
     fills = "".join(f".c{i}{{stroke:{c}}}" for i, c in enumerate(COLOURS) if c)
     levels = "".join(f".l{i}{{opacity:{o}}}" for i, o in enumerate(LEVELS))
     fades = "".join(f".w{i}{{opacity:{o}}}" for i, o in enumerate(FADE))
@@ -330,24 +351,24 @@ def pond_svg(y0, y1, content, below=0):
     letters = "".join(text((i % 4 + 0.5) * CW, (i // 4) * CH + 6.2, 6, ch, WATER, "Bold", 0.5)[0]
                       for i, ch in enumerate("SX%SX%SX%SXS"))
     grid = "".join(f"M{i * CW} 0V{3 * CH}" for i in range(5)) + "".join(f"M0 {i * CH}H{4 * CW}" for i in range(4))
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {y0} {W} {y1 - y0}" width="{W}" height="{y1 - y0}">
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {y0} {W} {y1 - y0}">
 <style>
-@keyframes f{{0%{{visibility:visible}}{100 / FRAMES}%{{visibility:hidden}}}}
+@keyframes film{{to{{transform:translateX(-{FRAMES * REEL}px)}}}}
 @keyframes blink{{50%{{opacity:0}}}}
-.f{{visibility:hidden;animation:f {LOOP}s step-end infinite}}
+#film{{animation:film {LOOP}s steps({FRAMES}) infinite}}
 #star{{animation:spin {SPIN}s steps({SPINS}) infinite}}
 #cursor{{animation:blink 1.1s step-end infinite}}
 .w{{stroke:{SPLASH}}}
 {fills}{levels}{fades}
-@media (prefers-reduced-motion:reduce){{.f,#star,#cursor{{animation:none}}.f:first-child{{visibility:visible}}}}
+@media (prefers-reduced-motion:reduce){{#film,#star,#cursor{{animation:none}}}}
 </style>
 <defs>
 <pattern id="cut" width="{4 * CW}" height="{3 * CH}" patternUnits="userSpaceOnUse"><g opacity=".5">{letters}</g><path d="{grid}" stroke="{WATER}" stroke-width="1.1"/></pattern>
-<clipPath id="shape"><rect y="{y0}" width="{W}" height="{y1 - y0 + below}" rx="16"/></clipPath>
+<clipPath id="shape"><rect y="{y0}" width="{W}" height="{y1 - y0}" rx="16"/></clipPath>
 </defs>
 <g clip-path="url(#shape)">
 <rect y="{y0}" width="{W}" height="{y1 - y0}" fill="{WATER}"/>
-<g fill="none" transform="translate(0 {CH / 2}) scale({CW} {CH})">{"".join(frame_svg(f, y0, y1) for f in range(FRAMES))}</g>
+<g fill="none" transform="translate(0 {CH / 2}) scale({CW} {CH})"><g id="film">{"".join(frame_svg(f, y0, y1) for f in range(FRAMES))}</g></g>
 <rect y="{y0}" width="{W}" height="{y1 - y0}" fill="url(#cut)"/>
 {content}
 </g>
@@ -393,29 +414,23 @@ def street():
     return out
 
 
-def link_svg(i, label):
-    w = W / 4
-    svg, width = text(w / 2, 34, 18, label, "#f4f1ea", "Medium", 0.5)
-    shape = {0: f"M0 0H{w}V{STRIP}H16A16 16 0 0 1 0 {STRIP - 16}Z",
-             3: f"M0 0H{w}V{STRIP - 16}A16 16 0 0 1 {w - 16} {STRIP}H0Z"}.get(i, f"M0 0H{w}V{STRIP}H0Z")
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {STRIP}" width="{w}" height="{STRIP}">'
-            f'<path d="{shape}" fill="{WATER}"/>{svg}'
-            f'<path d="M{(w - width) / 2:.1f} 41.5h{width:.1f}" stroke="#97948b"/></svg>\n')
-
-
 def main():
     first, *rest = street()
     film = ROOT / "assets/autumn-street-water.webp"
     first.save(film, save_all=True, append_images=rest, duration=40, loop=0, lossless=True, minimize_size=True, method=4)
     print(f"{film.name}: {film.stat().st_size / 1024:.0f} KB")
-    assert list(koi_cells(0, KOI[0], 0)) == list(koi_cells(0, KOI[0], FRAMES)), "the loop has a visible jump"
+    for n, koi in enumerate(KOI):
+        assert list(koi_cells(n, koi, 0)) == list(koi_cells(n, koi, FRAMES)), "the loop has a visible jump"
     assert splashes(0) == splashes(LOOP), "a droplet jumps when the loop restarts"
-    files = {"pond-intro.svg": pond_svg(*INTRO, intro()), "pond-stack.svg": pond_svg(*REST, stack() + star(), below=16)}
-    tags = [f'<img src="./assets/pond-stack.svg" width="100%" align="top" alt="{STACK_ALT}">']
-    for i, (label, alt, url) in enumerate(LINKS):
-        name = f"pond-{alt.split()[0].lower()}.svg"
-        files[name] = link_svg(i, label)
-        tags.append(f'<a href="{url}"><img src="./assets/{name}" width="25%" align="top" alt="{alt}"></a>')
+    # contributions.py fills in the calendar between the marks; keep what it drew last.
+    calendar = ROOT / "assets/pond-contributions.svg"
+    drawn = calendar.read_text().split("<!--calendar-->")[1:2] if calendar.exists() else []
+    marks = "<!--calendar-->".join(["", *(drawn or [""]), ""])
+    files = {"pond-intro.svg": pond_svg(*INTRO, intro()), "pond-stack.svg": pond_svg(*REST, stack() + star()),
+             calendar.name: pond_svg(*CALENDAR, f'<g transform="translate(0 {CALENDAR[0]})">{marks}</g>')}
+    tags = [f'<img src="./assets/pond-stack.svg#stack" width="100%" align="top" alt="{STACK_ALT}">']
+    tags += [f'<a href="{url}"><img src="./assets/pond-stack.svg#{view(alt)}" width="25%" align="top" alt="{alt}"></a>'
+             for _, alt, url in LINKS]
     for name, svg in files.items():
         minidom.parseString(svg)
         (ROOT / "assets" / name).write_text(svg)
