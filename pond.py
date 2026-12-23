@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Rebuild README.md and its images in assets/: ./pond.py (needs numpy, pillow, fonttools and JetBrains Mono)."""
+import json
 import math
 from pathlib import Path
 from xml.dom import minidom
@@ -37,6 +38,9 @@ INTRO_ALT = ("Droplets splashing into a dark pond of pixel koi. "
 STACK_ALT = "Stack: " + ", ".join(STACK) + ". Beside it, a four-point star made of ones and zeros spins."
 BANNER = ('<img src="./assets/autumn-street-water.webp" width="100%" alt="Pixel art of a figure in a red kimono with an '
           'umbrella outside a Japanese tea shop, autumn leaves falling, all mirrored in rippling water">')
+
+CHART = ('<img src="./assets/pond-contributions.svg" width="100%" alt="Calendar of GitHub contributions over the last year, '
+         'shaded from brown through orange to white">')
 
 # Palette index -> colour. 0 is empty water.
 COLOURS = [None, "#d2cdc6", "#e58a34", "#dba052", "#cf4d20", "#8d8b85", "#4b4b46", "#33332e", "#0a0a08", "#46465f"]
@@ -416,8 +420,11 @@ def main():
         minidom.parseString(svg)
         (ROOT / "assets" / name).write_text(svg)
         print(f"{name}: {len(svg) / 1024:.0f} KB")
+    # Letter outlines for contributions.py, which runs on GitHub, where this font is missing.
+    letters = {ch: text(0, 0, 1000, ch, "", "Medium")[0].split('"')[3] for ch in "0123456789,%SXabcdefghijklmnopqrstuvwxyz"}
+    (ROOT / "assets/glyphs.json").write_text(json.dumps(letters, indent=0) + "\n")
     # One line, no spaces: any gap between the tags would show as a crack in the pond.
-    rows = f'<img src="./assets/pond-intro.svg" width="100%" alt="{INTRO_ALT}">', BANNER, "".join(tags)
+    rows = f'<img src="./assets/pond-intro.svg" width="100%" alt="{INTRO_ALT}">', BANNER, "".join(tags), CHART
     (ROOT / "README.md").write_text("\n\n".join(f'<p align="center">{row}</p>' for row in rows) + "\n")
 
 
