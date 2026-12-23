@@ -1,11 +1,5 @@
-<img src="./assets/autumn-street.webp" width="100%" alt="Pixel art of a figure in a red kimono with an umbrella outside a Japanese tea shop, autumn leaves falling">
+<p align="center"><img src="./assets/pond-intro.svg" width="100%" alt="Droplets splashing into a dark pond of pixel koi. Anubhav Bayard. Full stack, AI, open source. Scalable web, clean architecture, RAG. About: Do the work. Do it well. Never stop growing. Build, break, learn, repeat. Ship small, ship often. Read the docs, then the source. Learning system design. Open to collabs."></p>
 
-![Anubhav Bayard. Full stack, AI, open source. Scalable web, clean architecture, RAG.](./assets/readme-aura-component-0-15d15e37.svg)
+<p align="center"><img src="./assets/autumn-street-water.webp" width="100%" alt="Pixel art of a figure in a red kimono with an umbrella outside a Japanese tea shop, autumn leaves falling, all mirrored in rippling water"></p>
 
-![About: Do the work. Do it well. Never stop growing. Learning system design. Open to collabs.](./assets/readme-aura-component-1-48eb84cb.svg)
-
-![Stack: TypeScript, JavaScript, Python, React, Next.js, Tailwind, Node.js, Express, FastAPI, PostgreSQL, Supabase, Docker, Hugging Face, scikit-learn](./assets/readme-aura-component-2-d6cdb438.svg)
-
-<p align="center">
-<a href="https://portfolio-plum-nine-t83py48y94.vercel.app/"><img src="./assets/readme-aura-component-3-005a7201.svg" alt="Portfolio" width="124" height="44" /></a><a href="https://x.com/anubhavbayard"><img src="./assets/readme-aura-component-4-91b665c9.svg" alt="X / Twitter" width="134" height="44" /></a><a href="https://instagram.com/anubhavbayard"><img src="./assets/readme-aura-component-5-4127bfff.svg" alt="Instagram" width="130" height="44" /></a><a href="mailto:letsmailanu.10@gmail.com"><img src="./assets/readme-aura-component-6-2328a0d9.svg" alt="Email" width="104" height="44" /></a>
-</p>
+<p align="center"><img src="./assets/pond-stack.svg" width="100%" align="top" alt="Stack: TypeScript, JavaScript, Python, React, Next.js, Tailwind, Node.js, Express, FastAPI, PostgreSQL, Supabase, Docker, Hugging Face, scikit-learn. Beside it, a four-point star made of ones and zeros spins."><a href="https://portfolio-plum-nine-t83py48y94.vercel.app/"><img src="./assets/pond-portfolio.svg" width="25%" align="top" alt="Portfolio"></a><a href="https://x.com/anubhavbayard"><img src="./assets/pond-x.svg" width="25%" align="top" alt="X / Twitter"></a><a href="https://instagram.com/anubhavbayard"><img src="./assets/pond-instagram.svg" width="25%" align="top" alt="Instagram"></a><a href="mailto:letsmailanu.10@gmail.com"><img src="./assets/pond-email.svg" width="25%" align="top" alt="Email"></a></p>

@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Rebuild README.md and its images in assets/: ./pond.py (needs numpy, pillow, fonttools and JetBrains Mono)."""
+import math
+from pathlib import Path
+from xml.dom import minidom
+
+import numpy as np
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageSequence
+
+ROOT = Path(__file__).parent
+FONTS = Path.home() / ".local/share/fonts/JetBrainsMonoNerd"
+WATER = "#181914"
+W, H, STRIP = 846, 1092, 78
+TOP = 400  # one pond spans y = TOP to H, seen through two boxes
+INTRO, REST = (TOP, 824), (816, H)
+CW, CH = 7, 8  # one pixel of the pond
+FRAMES, LOOP = 160, 16  # 10 fps, so a frame is an exact 0.625% of the loop
+
+LINKS = [
+    ("portfolio", "Portfolio", "https://portfolio-plum-nine-t83py48y94.vercel.app/"),
+    ("x / twitter", "X / Twitter", "https://x.com/anubhavbayard"),
+    ("instagram", "Instagram", "https://instagram.com/anubhavbayard"),
+    ("email", "Email", "mailto:letsmailanu.10@gmail.com"),
+]
+STACK = ["TypeScript", "JavaScript", "Python", "React", "Next.js", "Tailwind", "Node.js", "Express", "FastAPI",
+         "PostgreSQL", "Supabase", "Docker", "Hugging Face", "scikit-learn"]
+# Typed out one after another in the intro. Keep each under 38 characters, or it runs into the bright koi.
+SAYINGS = ["never stop growing", "build, break, learn, repeat", "ship small, ship often", "read the docs, then the source"]
+SAY = 5  # seconds for each: typing, holding and erasing
+INTRO_ALT = ("Droplets splashing into a dark pond of pixel koi. "
+             "Anubhav Bayard. Full stack, AI, open source. Scalable web, clean architecture, RAG. "
+             "About: Do the work. Do it well. " + " ".join(f"{words.capitalize()}." for words in SAYINGS)
+             + " Learning system design. Open to collabs.")
+STACK_ALT = "Stack: " + ", ".join(STACK) + ". Beside it, a four-point star made of ones and zeros spins."
+BANNER = ('<img src="./assets/autumn-street-water.webp" width="100%" alt="Pixel art of a figure in a red kimono with an '
+          'umbrella outside a Japanese tea shop, autumn leaves falling, all mirrored in rippling water">')
+
+# Palette index -> colour. 0 is empty water.
+COLOURS = [None, "#d2cdc6", "#e58a34", "#dba052", "#cf4d20", "#8d8b85", "#4b4b46", "#33332e", "#0a0a08", "#46465f"]
+WHITE, ORANGE, AMBER, RED, EDGE, FIN, FIN_TIP, EYE, NAVY = range(1, 10)
+LEVELS = [0.55, 0.3, 0.13]  # koi sink deeper (dimmer) under text
+
+# Centre, radii, second harmonic, start angle, direction, length, base depth, patch colours.
+KOI = [
+    ((640, 650), (165, 120), (30, 24), 0.3, 1, 195, 0, (ORANGE, RED)),
+    ((680, 690), (140, 150), (24, 30), 3.6, -1, 180, 0, (RED, ORANGE)),
+    ((430, 590), (330, 70), (40, 30), 1.2, 1, 185, 0, (AMBER, ORANGE)),
+    ((430, 710), (380, 200), (12, 10), 4.0, 1, 190, 0, (ORANGE, AMBER)),
+    ((420, 710), (370, 190), (14, 10), 0.9, 1, 170, 0, (RED, ORANGE)),
+    ((250, 710), (210, 130), (40, 20), 2.2, -1, 190, 1, (ORANGE, RED)),
+    ((560, 810), (230, 90), (40, 26), 5.2, 1, 175, 0, (AMBER, ORANGE)),
+    ((330, 950), (260, 80), (50, 16), 0.4, -1, 190, 1, (RED, ORANGE)),
+    ((690, 600), (110, 90), (20, 40), 5.0, 1, 155, 1, (ORANGE, AMBER)),
+]
+# Where each droplet lands, and the second it hits the water.
+DROPS = [((610, 540), 0.6), ((170, 462), 2.9), ((750, 700), 5.0), ((440, 455), 7.3), ((560, 750), 9.4),
+         ((770, 490), 11.6), ((650, 620), 13.9)]
+FALL = 0.5  # seconds in the air
+SPLASH, FADE = "#a9c4cc", [0.9, 0.55, 0.3, 0.14]
+
+STAR, CELL = (676, 962), 5.5  # centre of the star, and the size of one character in it
+SPINS, SPIN = 25, 1.8  # frames and seconds per half turn, after which the star looks the same again
+SHADES = ".=/10"  # darkest face to brightest
+
+
+POOL, CURVE = 80, 24  # rows of 2 px art in the street's reflection, and pixels its rounded corners take up
+
+
+def koi_cells(n, koi, frame):
+    """Yield (column, row, colour) for one koi in one frame."""
+    (cx, cy), (rx, ry), (hx, hy), start, way, length, _, patches = koi
+    a = start + way * np.linspace(0, 2 * math.pi, 1441)
+    px = cx + rx * np.cos(a) + hx * np.cos(2 * a + n)
+    py = cy + ry * np.sin(a) + hy * np.sin(2 * a + 2 * n)
+    arc = np.concatenate([[0], np.cumsum(np.hypot(np.diff(px), np.diff(py)))])
+
+    # The body trails the head along the path; u runs from 0 at the nose to 1 at the tail root, then into the tail fin.
+    u = np.linspace(0, 1.45, 80)
+    s = (arc[-1] * frame / FRAMES - u * length * 0.72) % arc[-1]
+    x, y = np.interp(s, arc, px), np.interp(s, arc, py)
+    nx, ny = -np.gradient(y), np.gradient(x)
+    norm = np.hypot(nx, ny)
+    nx, ny = nx / norm, ny / norm
+    beats = round(arc[-1] / 75)
+    wag = length * 0.055 * u ** 2 * np.sin(2 * math.pi * beats * frame / FRAMES - 4 * u + n)
+    x, y = x + nx * wag, y + ny * wag
+
+    c = np.arange(int((x.min() - 40) // CW), int((x.max() + 40) // CW) + 1)
+    r = np.arange(int((y.min() - 40) // CH), int((y.max() + 40) // CH) + 1)
+    c, r = (g.ravel() for g in np.meshgrid(c, r))
+    dx, dy = (c[:, None] + 0.5) * CW - x, (r[:, None] + 0.5) * CH - y
+    near = np.argmin(dx ** 2 + dy ** 2, axis=1)
+    pick = np.arange(len(c))
+    dist = np.hypot(dx, dy)[pick, near]
+    side = dx[pick, near] * nx[near] + dy[pick, near] * ny[near]
+    at = u[near]
+
+    fat = length * 0.15
+    rng = np.random.default_rng(n + 11)
+    spots = [(0.2 + 0.3 * k + rng.uniform(-0.07, 0.07), rng.uniform(-0.6, 0.6), rng.uniform(0.1, 0.15))
+             for k in range(3)]
+    for col, row, d, v, t in zip(c, r, dist, side, at):
+        w = fat * (math.sqrt(t / 0.25) if t < 0.25 else 1 - 0.8 * min(1, (t - 0.25) / 0.75) ** 1.5)
+        w = max(w, 5)
+        colour = 0
+        if t <= 1 and d < w + 1:
+            q = v / fat
+            colour = WHITE
+            for su, sv, sr in spots:
+                e = ((t - su) / sr) ** 2 + ((q - sv) / 0.95) ** 2
+                if e < 1:
+                    colour = patches[0] if e < 0.7 else patches[1]
+            if colour == WHITE and math.sin(t * 23 + n) * math.sin(q * 5 + n) > 0.93:
+                colour = NAVY
+            if d > w - 2.5:
+                colour = EDGE if colour == WHITE else FIN
+            if 0.1 < t < 0.17 and w - 7.5 < d < w - 0.5:
+                colour = EYE
+        elif 0.28 < t < 0.52 and d < w + 17 * (1 - abs(t - 0.36) / 0.16):  # pectoral fins
+            colour = FIN if d < w + 7 else FIN_TIP
+        elif t > 1:  # forked tail
+            spread = (t - 1) / 0.45
+            if 15 * spread ** 1.5 - 4 < abs(v) < 5 + 17 * spread and d < 26 and t < 1.44:
+                colour = FIN if spread < 0.6 else FIN_TIP
+        if colour:
+            yield int(col), int(row), colour
+
+
+def depth(col, row):
+    """How far text pushes a koi down at this cell: 0 none, 1 some, 2 most, 3 out of sight."""
+    x, y = col * CW, row * CH
+    if y > H - 24:
+        return 3
+    if y > 832:
+        return 2
+    if 484 < y <= 796:
+        edge = 520 if y < 626 else 470
+        return 2 if x < edge else 1 if x < edge + 28 else 0
+    return 0
+
+
+def runs(cells):
+    """Horizontal runs of cells as a compact stroke path."""
+    d, px, py = [], 0, 0
+    cells = sorted(cells, key=lambda p: (p[1], p[0]))
+    i = 0
+    while i < len(cells):
+        x, y = cells[i]
+        n = 1
+        while i + n < len(cells) and cells[i + n] == (x + n, y):
+            n += 1
+        d.append(f"m{x - px} {y - py}h{n}")
+        px, py, i = x + n, y, i + n
+    return "".join(d)
+
+
+def splashes(now):
+    """Every falling droplet, splash and ring at this second, as {cell: index into FADE}."""
+    cells = {}
+
+    def dot(x, y, level):
+        cell = int(x // CW), int(y // CH)
+        cells[cell] = min(level, len(FADE) - 1, cells.get(cell, level))
+
+    for (x, y), hit in DROPS:
+        age = (now - hit + FALL) % LOOP - FALL
+        if age < 1e-9:  # falling, with a short tail
+            for k in range(4):
+                dot(x, y + 420 * age - k * CH, k)
+            continue
+        for late in (0.1, 0.8):  # rings, flattened because we look across the water, and faint under text
+            t = (age - late) / 2.2
+            if 0 <= t < 1:
+                for a in np.linspace(0, 2 * math.pi, 200):
+                    rx, ry = x + (14 + 95 * t) * math.cos(a), y + (8 + 57 * t) * math.sin(a)
+                    dot(rx, ry, int(t * 4) + depth(rx // CW, ry // CH))
+        for k in range(-3, 4):  # a crown of spray
+            height = (250 - 24 * abs(k)) * age - 270 * age ** 2
+            if height > 0:
+                dot(x + 34 * k * age, y - height, 0)
+                dot(x + 34 * k * age, y - height + CH, 2)
+        for k in range(int(5 * math.sin(math.pi * min(1, max(0, age - 0.3) / 0.7)))):  # then a jet from the middle
+            dot(x, y - k * CH, 1)
+    return cells
+
+
+def frame_svg(frame, y0, y1):
+    pond = {}
+    for n, koi in sorted(enumerate(KOI), key=lambda k: -k[1][6]):
+        for col, row, colour in koi_cells(n, koi, frame):
+            level = max(depth(col, row), 2 * koi[6])
+            if level < 3 and 0 <= col <= W // CW and y0 <= row * CH < y1:
+                pond[col, row] = level, colour
+    layers = {}
+    for cell, key in pond.items():
+        layers.setdefault(key, []).append(cell)
+    out = [f'<path class="c{c} l{l}" d="{runs(cells)}"/>' for (l, c), cells in sorted(layers.items())]
+
+    spray = {}
+    for (col, row), level in splashes(frame * LOOP / FRAMES).items():
+        if 0 <= col <= W // CW and y0 <= row * CH < y1:
+            spray.setdefault(level, []).append((col, row))
+    out += [f'<path class="w w{level}" d="{runs(cells)}"/>' for level, cells in sorted(spray.items())]
+    return f'<g class="f" style="animation-delay:{frame * LOOP / FRAMES - LOOP:.1f}s">{"".join(out)}</g>'
+
+
+def text(x, y, size, words, fill, weight="Regular", anchor=0):
+    """Text as outlines, so it looks the same for every visitor. Returns (svg, width)."""
+    font = text.fonts.setdefault(weight, TTFont(FONTS / f"JetBrainsMonoNerdFont-{weight}.ttf"))
+    glyphs, cmap, k = font.getGlyphSet(), font.getBestCmap(), size / font["head"].unitsPerEm
+    width = sum(glyphs[cmap[ord(ch)]].width for ch in words) * k
+    pen = SVGPathPen(glyphs, ntos=lambda v: f"{v:.1f}".rstrip("0").rstrip("."))
+    at = x - width * anchor
+    for ch in words:
+        glyph = glyphs[cmap[ord(ch)]]
+        glyph.draw(TransformPen(pen, (k, 0, 0, -k, at, y)))
+        at += glyph.width * k
+    return f'<path fill="{fill}" d="{pen.getCommands()}"/>', width
+
+
+text.fonts = {}
+
+
+BRIGHT, SOFT, DIM, LEFT = "#f4f1ea", "#c9c5bc", "#97948b", 56
+
+
+def intro():
+    out = [text(LEFT, 550, 54, "Anubhav Bayard", BRIGHT, "ExtraBold")[0],
+           text(LEFT, 586, 18, "full stack · ai · open source", SOFT, "Medium")[0],
+           text(LEFT, 614, 16, "scalable web / clean architecture / rag", DIM)[0],
+           text(LEFT, 678, 15, "about", DIM)[0],
+           text(LEFT, 712, 25, "Do the work. Do it well.", BRIGHT, "Bold")[0]]
+    prompt, start = text(LEFT, 744, 18, "> ", SOFT, "Medium")
+    return "".join(out) + prompt + typing(LEFT + start) + text(LEFT, 776, 18, "learning system design / open to collabs", SOFT, "Medium")[0]
+
+
+def typing(x):
+    """The sayings typed and erased in turn, starting at x.
+
+    They are stacked 40 px apart and jump up one at a time. A clip slides along with the cursor to uncover the letters.
+    """
+    total, letter = SAY * len(SAYINGS), text(0, 0, 18, "m", SOFT, "Medium")[1]
+    stops = []
+    for i, words in enumerate(SAYINGS):
+        n, full = len(words), f"transform:translateX({len(words) * letter:.2f}px)"
+        typed, erased = 0.07 * n, SAY - 0.4
+        assert typed + 1 < erased - 0.03 * n, f"no time left to read: {words}"
+        for at, state in ((0, f"transform:none;animation-timing-function:steps({n})"), (typed, full),
+                          (erased - 0.03 * n, f"{full};animation-timing-function:steps({n})"), (erased, "transform:none")):
+            stops.append(f"{100 * (i * SAY + at) / total:.3f}%{{{state}}}")
+    lines = "".join(text(x, 744 + 40 * i, 18, words, SOFT, "Medium")[0] for i, words in enumerate(SAYINGS))
+    # Without motion the first saying stands there complete.
+    still = f'class="type" transform="translate({len(SAYINGS[0]) * letter:.2f})"'
+    return (f'<style>@keyframes type{{{"".join(stops)}100%{{transform:none}}}}'
+            f'@keyframes lines{{to{{transform:translateY(-{40 * len(SAYINGS)}px)}}}}'
+            f'@media (prefers-reduced-motion:no-preference){{.type{{animation:type {total}s linear infinite}}'
+            f'#lines{{animation:lines {total}s steps({len(SAYINGS)}) infinite}}}}</style>'
+            f'<clipPath id="typed"><rect {still} x="{x - 500:.1f}" y="724" width="500" height="28"/></clipPath>'
+            f'<g clip-path="url(#typed)"><g id="lines">{lines}</g></g>'
+            f'<g {still}><rect id="cursor" x="{x + 3:.1f}" y="729" width="9" height="19" fill="{SOFT}"/></g>')
+
+
+def stack():
+    out = [text(LEFT, 896, 15, "stack", DIM)[0]]
+    at, y = LEFT, 930
+    for i, item in enumerate(STACK):
+        if at + (len(item) + 3) * 10.8 > 500:  # leaves the right side to the star
+            at, y = LEFT, y + 36
+        elif i:
+            svg, width = text(at, y, 18, " / ", DIM)
+            out.append(svg)
+            at += width
+        svg, width = text(at, y, 18, item, BRIGHT, "Medium")
+        out.append(svg)
+        at += width
+    return "".join(out)
+
+
+def star():
+    """A four-point star turning on its long axis, each face shaded by the weight of its characters.
+
+    All frames lie side by side on one strip that jumps left one frame at a time behind a window.
+    """
+    power, long, wide, deep, lean = 0.78, 22.5, 11.5, 8, 0.38  # fitted to the outline of the reference animation
+    light, cuts = (-0.45, -0.75, 0.48), (-0.25, -0.05, 0.1, 0.42)
+    y, x = np.mgrid[-22:23, -14:15]
+    rows, cols = x.shape
+    z = np.linspace(14, -14, 141)  # from the viewer into the screen
+    across, along = x * math.cos(lean) + y * math.sin(lean), y * math.cos(lean) - x * math.sin(lean)
+    strip = [[] for _ in SHADES]
+    for frame in range(SPINS):
+        c, s = math.cos(math.pi * frame / SPINS), math.sin(math.pi * frame / SPINS)
+        a, b = across[..., None] * c + z * s, z * c - across[..., None] * s
+        # Half a character thicker than the true shape, so the thin tips do not break up.
+        thin = (np.maximum(abs(a) - 0.5, 0) / wide) ** power + (np.maximum(abs(b) - 0.5, 0) / deep) ** power
+        solid = thin + (abs(along) / long)[..., None] ** power < 1
+        first = solid.argmax(-1)[..., None]
+        a, b = (np.take_along_axis(v, first, -1)[..., 0] for v in (a, b))
+        # Surface normal, with the long axis exaggerated so the upper and lower faces differ clearly.
+        na, nl, nb = (k * np.sign(v) * np.maximum(abs(v), 1.5) ** (power - 1) / r ** power
+                      for v, r, k in ((a, wide, 1), (along, long, 4), (b, deep, 1)))
+        side, front, size = na * c - nb * s, na * s + nb * c, np.sqrt(na ** 2 + nl ** 2 + nb ** 2)
+        bright = (light[0] * (side * math.cos(lean) - nl * math.sin(lean))
+                  + light[1] * (side * math.sin(lean) + nl * math.cos(lean)) + light[2] * front) / size
+        shade = np.where(solid.any(-1), np.digitize(bright, cuts), -1)
+        for k, cells in enumerate(strip):
+            cells += zip((x[shade == k] + 14 + frame * cols).tolist(), (y[shade == k] + 22).tolist())
+    tiles = "".join(f'<pattern id="s{k}" width="1" height="1" patternUnits="userSpaceOnUse"><g transform="scale(.01)">'
+                    f'{text(50, 90, 110, ch, BRIGHT, "Bold", 0.5)[0]}</g></pattern>' for k, ch in enumerate(SHADES))
+    paths = "".join(f'<path stroke="url(#s{k})" d="M0 .5{runs(cells)}"/>' for k, cells in enumerate(strip))
+    return (f'<defs>{tiles}</defs><svg x="{STAR[0] - cols * CELL / 2}" y="{STAR[1] - rows * CELL / 2}" '
+            f'width="{cols * CELL}" height="{rows * CELL}" viewBox="0 0 {cols} {rows}">'
+            f'<style>@keyframes spin{{to{{transform:translateX(-{SPINS * cols}px)}}}}</style>'
+            f'<g id="star" fill="none">{paths}</g></svg>')
+
+
+def pond_svg(y0, y1, content, below=0):
+    """One box: the pond from y0 to y1 with content on top. below hides the lower corners when links join on."""
+    fills = "".join(f".c{i}{{stroke:{c}}}" for i, c in enumerate(COLOURS) if c)
+    levels = "".join(f".l{i}{{opacity:{o}}}" for i, o in enumerate(LEVELS))
+    fades = "".join(f".w{i}{{opacity:{o}}}" for i, o in enumerate(FADE))
+    # Water-coloured grid and letters over the koi: invisible on the water, they cut each koi into lettered pixels.
+    letters = "".join(text((i % 4 + 0.5) * CW, (i // 4) * CH + 6.2, 6, ch, WATER, "Bold", 0.5)[0]
+                      for i, ch in enumerate("SX%SX%SX%SXS"))
+    grid = "".join(f"M{i * CW} 0V{3 * CH}" for i in range(5)) + "".join(f"M0 {i * CH}H{4 * CW}" for i in range(4))
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {y0} {W} {y1 - y0}" width="{W}" height="{y1 - y0}">
+<style>
+@keyframes f{{0%{{visibility:visible}}{100 / FRAMES}%{{visibility:hidden}}}}
+@keyframes blink{{50%{{opacity:0}}}}
+.f{{visibility:hidden;animation:f {LOOP}s step-end infinite}}
+#star{{animation:spin {SPIN}s steps({SPINS}) infinite}}
+#cursor{{animation:blink 1.1s step-end infinite}}
+.w{{stroke:{SPLASH}}}
+{fills}{levels}{fades}
+@media (prefers-reduced-motion:reduce){{.f,#star,#cursor{{animation:none}}.f:first-child{{visibility:visible}}}}
+</style>
+<defs>
+<pattern id="cut" width="{4 * CW}" height="{3 * CH}" patternUnits="userSpaceOnUse"><g opacity=".5">{letters}</g><path d="{grid}" stroke="{WATER}" stroke-width="1.1"/></pattern>
+<clipPath id="shape"><rect y="{y0}" width="{W}" height="{y1 - y0 + below}" rx="16"/></clipPath>
+</defs>
+<g clip-path="url(#shape)">
+<rect y="{y0}" width="{W}" height="{y1 - y0}" fill="{WATER}"/>
+<g fill="none" transform="translate(0 {CH / 2}) scale({CW} {CH})">{"".join(frame_svg(f, y0, y1) for f in range(FRAMES))}</g>
+<rect y="{y0}" width="{W}" height="{y1 - y0}" fill="url(#cut)"/>
+{content}
+</g>
+</svg>
+'''
+
+
+def street():
+    """Every frame of the autumn street, with its reflection rippling in water below it."""
+    with Image.open(ROOT / "assets/autumn-street.webp") as film:
+        shots = [np.asarray(shot.convert("RGBA")).copy() for shot in ImageSequence.Iterator(film)]
+    corners = shots[0][-CURVE:, :, 3].copy()
+    high, wide = shots[0].shape[0] // 2, shots[0].shape[1] // 2  # the art is drawn in 2 px blocks
+    r, cols = np.arange(POOL), np.arange(wide)
+    near = r / POOL  # 0 at the waterline, 1 at the viewer's feet
+    waves = 26 * np.log1p(r / 16)  # ripples look wider as they come closer
+    murk = np.round((0.3 + 0.4 * near) * 12)[:, None, None] / 12
+    water, shine = (np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) for c in (WATER, SPLASH))
+    rng = np.random.default_rng(3)
+    glints = [(int(POOL * rng.uniform(0.02, 1) ** 1.3), rng.uniform(0, wide), rng.uniform(0, 1)) for _ in range(70)]
+    out = []
+    for n, shot in enumerate(shots):
+        for row in shot[-CURVE:]:  # square off the lower corners, where the water now joins on
+            solid = np.flatnonzero(row[:, 3] == 255)
+            row[:solid[0]], row[solid[-1]:] = row[solid[0]], row[solid[-1]]
+        turn = 2 * math.pi * n / len(shots)
+        shift = np.round((0.5 + 3.5 * near) * (0.7 * np.sin(waves - turn) + 0.3 * np.sin(1.7 * waves + 2 * turn + 1)))
+        source = high - 1 - np.clip(np.round(r * 1.4 + 1.5 * near * np.sin(waves - turn + 1)), 0, None)
+        art = shot[::2, ::2, :3]
+        pool = art[source.astype(int)[:, None], np.clip(cols + shift.astype(int)[:, None], 0, wide - 1)]
+        pool = pool * (1 - murk) + water * murk
+        for row, col, phase in glints:
+            size = (3 + 14 * row / POOL) * math.sin(turn + 2 * math.pi * phase)
+            if size > 1:
+                spot = slice(max(0, int(col - size)), int(col + size))
+                pool[row, spot] = pool[row, spot] * 0.72 + shine * 0.28
+        pool = np.dstack([pool.round().astype(np.uint8), np.full((POOL, wide), 255, np.uint8)])
+        whole = np.vstack([shot, pool.repeat(2, 0).repeat(2, 1)])
+        # The see-through corner pixels must not change between frames, or webp has to store every frame in full.
+        whole[-CURVE:][corners < 255, :3] = water
+        whole[-CURVE:, :, 3] = corners
+        out.append(Image.fromarray(whole))
+    return out
+
+
+def link_svg(i, label):
+    w = W / 4
+    svg, width = text(w / 2, 34, 18, label, "#f4f1ea", "Medium", 0.5)
+    shape = {0: f"M0 0H{w}V{STRIP}H16A16 16 0 0 1 0 {STRIP - 16}Z",
+             3: f"M0 0H{w}V{STRIP - 16}A16 16 0 0 1 {w - 16} {STRIP}H0Z"}.get(i, f"M0 0H{w}V{STRIP}H0Z")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {STRIP}" width="{w}" height="{STRIP}">'
+            f'<path d="{shape}" fill="{WATER}"/>{svg}'
+            f'<path d="M{(w - width) / 2:.1f} 41.5h{width:.1f}" stroke="#97948b"/></svg>\n')
+
+
+def main():
+    first, *rest = street()
+    film = ROOT / "assets/autumn-street-water.webp"
+    first.save(film, save_all=True, append_images=rest, duration=40, loop=0, lossless=True, minimize_size=True, method=4)
+    print(f"{film.name}: {film.stat().st_size / 1024:.0f} KB")
+    assert list(koi_cells(0, KOI[0], 0)) == list(koi_cells(0, KOI[0], FRAMES)), "the loop has a visible jump"
+    assert splashes(0) == splashes(LOOP), "a droplet jumps when the loop restarts"
+    files = {"pond-intro.svg": pond_svg(*INTRO, intro()), "pond-stack.svg": pond_svg(*REST, stack() + star(), below=16)}
+    tags = [f'<img src="./assets/pond-stack.svg" width="100%" align="top" alt="{STACK_ALT}">']
+    for i, (label, alt, url) in enumerate(LINKS):
+        name = f"pond-{alt.split()[0].lower()}.svg"
+        files[name] = link_svg(i, label)
+        tags.append(f'<a href="{url}"><img src="./assets/{name}" width="25%" align="top" alt="{alt}"></a>')
+    for name, svg in files.items():
+        minidom.parseString(svg)
+        (ROOT / "assets" / name).write_text(svg)
+        print(f"{name}: {len(svg) / 1024:.0f} KB")
+    # One line, no spaces: any gap between the tags would show as a crack in the pond.
+    rows = f'<img src="./assets/pond-intro.svg" width="100%" alt="{INTRO_ALT}">', BANNER, "".join(tags)
+    (ROOT / "README.md").write_text("\n\n".join(f'<p align="center">{row}</p>' for row in rows) + "\n")
+
+
+main()
