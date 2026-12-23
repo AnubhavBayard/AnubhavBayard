@@ -28,8 +28,16 @@ LINKS = [
     ("instagram", "Instagram", "https://instagram.com/anubhavbayard"),
     ("email", "Email", "mailto:letsmailanu.10@gmail.com"),
 ]
-STACK = ["TypeScript", "JavaScript", "Python", "React", "Next.js", "Tailwind", "Node.js", "Express", "FastAPI",
-         "PostgreSQL", "Supabase", "Docker", "Hugging Face", "scikit-learn"]
+# The skills on the resume, one row each for its categories; AI takes two. Keep a row under 44 characters.
+STACK = [
+    ["Java", "Python", "JavaScript", "TypeScript", "C"],
+    ["React", "Ionic", "HTML", "CSS", "Vite"],
+    ["Node.js", "Express", "REST APIs", "EJS"],
+    ["PostgreSQL", "Supabase"],
+    ["scikit-learn", "Pandas", "NumPy"],
+    ["Generative AI", "Hugging Face"],
+    ["Git", "GitHub", "Vercel", "Render", "Capacitor"],
+]
 # Typed out one after another in the intro. Keep each under 38 characters, or it runs into the bright koi.
 SAYINGS = ["never stop growing", "build, break, learn, repeat", "ship small, ship often", "read the docs, then the source"]
 SAY = 5  # seconds for each: typing, holding and erasing
@@ -37,7 +45,7 @@ INTRO_ALT = ("Droplets splashing into a dark pond of pixel koi. "
              "Anubhav Bayard. Full stack, AI, open source. Scalable web, clean architecture, RAG. "
              "About: Do the work. Do it well. " + " ".join(f"{words.capitalize()}." for words in SAYINGS)
              + " Learning system design. Open to collabs.")
-STACK_ALT = "Stack: " + ", ".join(STACK) + ". Beside it, a four-point star made of ones and zeros spins."
+STACK_ALT = "Stack: " + ", ".join(sum(STACK, [])) + ". Beside it, a four-point star made of ones and zeros spins."
 BANNER = ('<img src="./assets/autumn-street-water.webp" width="100%" alt="Pixel art of a figure in a red kimono with an '
           'umbrella outside a Japanese tea shop, autumn leaves falling, all mirrored in rippling water">')
 
@@ -274,18 +282,17 @@ def typing(x):
 
 
 def stack():
-    out = [text(LEFT, 896, 15, "stack", DIM)[0]]
-    at, y = LEFT, 930
-    for i, item in enumerate(STACK):
-        if at + (len(item) + 3) * 10.8 > 500:  # leaves the right side to the star
-            at, y = LEFT, y + 36
-        elif i:
-            svg, width = text(at, y, 18, " / ", DIM)
+    out = [text(LEFT, 866, 15, "stack", DIM)[0]]
+    for row, items in enumerate(STACK):
+        at, y = LEFT, 900 + 29 * row
+        for i, item in enumerate(items):
+            if i:
+                svg, width = text(at, y, 18, " / ", DIM)
+                out.append(svg)
+                at += width
+            svg, width = text(at, y, 18, item, BRIGHT, "Medium")
             out.append(svg)
             at += width
-        svg, width = text(at, y, 18, item, BRIGHT, "Medium")
-        out.append(svg)
-        at += width
     # The box and its links are views of one file, so a koi swimming across them never tears.
     out.append(f'<view id="stack" viewBox="0 {REST[0]} {W} {LINKS_TOP - REST[0]}"/>')
     for i, (label, alt, _) in enumerate(LINKS):
