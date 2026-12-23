@@ -15,8 +15,8 @@ ROOT = Path(__file__).parent
 FONTS = Path.home() / ".local/share/fonts/JetBrainsMonoNerd"
 WATER = "#181914"
 W = 846
-# One pond, seen through three boxes. The lower part of the second holds the links.
-INTRO, REST, CALENDAR = (400, 824), (816, 1170), (1186, 1422)
+# One pond, seen through four boxes. The lower part of the second holds the links.
+INTRO, REST, SHOP, CALENDAR = (400, 824), (816, 1170), (1186, 1618), (1634, 1870)
 LINKS_TOP = 1092
 CW, CH = 7, 8  # one pixel of the pond
 FRAMES, LOOP = 160, 16  # 10 fps
@@ -38,6 +38,46 @@ STACK = [
     ["Generative AI", "Hugging Face"],
     ["Git", "GitHub", "Vercel", "Render", "Capacitor"],
 ]
+# Each project hangs as a curtain: name, repository, what it is in two lines, ongoing, colours of cloth and folds, crest.
+PROJECTS = [
+    ("SecureVault", "securevault", ("encrypted password", "manager"), True, "#234a7a", "#1c3c64", """
+...####...
+..##..##..
+..#....#..
+..#....#..
+##########
+##########
+####..####
+####..####
+####..####
+##########
+##########"""),
+    ("Off We Go", "off-we-go", ("what to eat, country", "by country"), True, "#a83a1b", "#8b2e14", """
+..#...#...#..
+...#...#...#.
+..#...#...#..
+.............
+#############
+#.#.#.#.#.#.#
+#############
+.###########.
+.###########.
+..#########..
+....#####...."""),
+    ("Family Travel Tracker", "Family_Travel_Tracker", ("every country a family", "has visited"), False, "#b9772a", "#9a6120", """
+..#####..
+.#######.
+###...###
+##.....##
+##.....##
+###...###
+.#######.
+..#####..
+...###...
+...###...
+....#...."""),
+]
+SWAY = 64  # tenths of a second for a curtain to swing there and back; 10 fps like the koi, so both repaint together
 # Typed out one after another in the intro. Keep each under 38 characters, or it runs into the bright koi.
 SAYINGS = ["never stop growing", "build, break, learn, repeat", "ship small, ship often", "read the docs, then the source"]
 SAY = 5  # seconds for each: typing, holding and erasing
@@ -70,12 +110,16 @@ KOI = [
     ((690, 600), (110, 90), (20, 40), 5.0, 1, 155, 1, (ORANGE, AMBER)),
     ((570, 1115), (240, 75), (40, 14), 1.0, 1, 185, 0, (ORANGE, RED)),
     ((280, 1150), (230, 80), (30, 14), 3.0, -1, 190, 0, (AMBER, ORANGE)),
-    ((610, 1290), (240, 90), (40, 16), 5.5, 1, 180, 0, (RED, ORANGE)),
-    ((270, 1320), (230, 75), (40, 14), 2.0, -1, 175, 0, (ORANGE, AMBER)),
+    ((610, 1738), (240, 90), (40, 16), 5.5, 1, 180, 0, (RED, ORANGE)),
+    ((270, 1768), (230, 75), (40, 14), 2.0, -1, 175, 0, (ORANGE, AMBER)),
+    ((610, 1400), (230, 140), (40, 16), 0.3, 1, 190, 0, (AMBER, ORANGE)),
+    ((250, 1410), (200, 130), (30, 14), 2.2, -1, 185, 0, (RED, ORANGE)),
+    ((430, 1554), (350, 60), (30, 10), 4.4, 1, 180, 0, (ORANGE, RED)),
 ]
 # Where each droplet lands, and the second it hits the water.
 DROPS = [((610, 540), 0.6), ((170, 462), 2.9), ((750, 700), 5.0), ((440, 455), 7.3), ((560, 750), 9.4),
-         ((770, 490), 11.6), ((650, 620), 13.9), ((575, 1040), 3.9), ((570, 910), 10.4), ((400, 1398), 7.0)]
+         ((770, 490), 11.6), ((650, 620), 13.9), ((575, 1040), 3.9), ((570, 910), 10.4), ((400, 1846), 7.0),
+         ((282, 1554), 1.8), ((640, 1574), 9.0)]
 FALL = 0.5  # seconds in the air
 SPLASH, FADE = "#a9c4cc", [0.9, 0.55, 0.3, 0.14]
 
@@ -152,6 +196,8 @@ def depth(col, row):
     x, y = col * CW, row * CH
     if y >= CALENDAR[0]:
         return 1 if 200 < x < 600 and not 60 < y - CALENDAR[0] < 190 else 2  # brighter only where the box is empty
+    if y >= SHOP[0]:
+        return 2 if 294 < y - SHOP[0] < 404 else 1  # the names under the curtains
     if y >= REST[0]:
         return 2 if x < 520 else 1
     if 484 < y <= 796:
@@ -307,6 +353,44 @@ def view(alt):
     return alt.split()[0].lower()
 
 
+def pixels(colour, cells):
+    """Pixel art on the pond's own grid."""
+    return f'<path fill="none" stroke="{colour}" transform="translate(0 {CH / 2}) scale({CW} {CH})" d="{runs(cells)}"/>'
+
+
+def curtains():
+    """The projects as shop curtains swaying from a beam. Each is a view of this file, so that each can be a link."""
+    top, tall, wide, slits, w = 9, 25, 27, (8, 18), W // len(PROJECTS)  # all but w in cells
+    swing = "".join(f"{100 * i / SWAY:.2f}%{{transform:skewX({1.6 * math.sin(2 * math.pi * i / SWAY):.2f}deg)}}"
+                    for i in range(SWAY))
+    out = [f'<style>.cloth{{transform-box:fill-box;transform-origin:top}}@keyframes sway{{{swing}}}'
+           f'@media (prefers-reduced-motion:no-preference){{.cloth{{animation:sway {SWAY / 10}s step-end infinite}}}}</style>',
+           text(LEFT, 44, 15, "projects", DIM)[0]]
+    views = []
+    for i, (name, repo, about, ongoing, cloth, fold, crest) in enumerate(PROJECTS):
+        mid = W / 2 + (i - (len(PROJECTS) - 1) / 2) * 38 * CW
+        left = round(mid / CW - wide / 2)
+        sheet = {(c, r) for c in range(wide) for r in range(tall) if c not in slits or r < 18}
+        folds = {(c, r) for c, r in sheet if c in (3, 13, 23, *slits) or r == tall - 1}
+        art = crest.split()
+        mark = {(c + (wide - len(art[0])) // 2, r + 3)
+                for r, row in enumerate(art) for c, ch in enumerate(row) if ch == "#"}
+        parts = (cloth, sheet - folds - mark), (fold, folds - mark), ("#e6e1d8", mark)
+        out.append(f'<g class="cloth" style="animation-delay:-{1.7 * i:.1f}s">'
+                   + "".join(pixels(colour, [(left + c, top + r) for c, r in cells]) for colour, cells in parts)
+                   + f'<rect x="{left * CW}" y="{top * CH}" width="{wide * CW}" height="{tall * CH}" fill="url(#cut)" '
+                   'opacity=".55"/></g>')
+        out.append(text(mid, 316, 18, name, BRIGHT, "Medium", 0.5)[0])
+        out += [text(mid, 344 + 22 * n, 16, line, SOFT, "Regular", 0.5)[0] for n, line in enumerate(about)]
+        if ongoing:
+            out.append(text(mid, 394, 15, "ongoing", COLOURS[ORANGE], "Regular", 0.5)[0])
+        views.append(f'<view id="{repo}" viewBox="{i * w} {SHOP[0]} {w} {SHOP[1] - SHOP[0]}"/>')
+    beam = [(c, r) for c in range(8, 113) for r in (7, 8)]
+    out += [pixels("#74421d", beam), pixels("#4d2c14", [(c, 9) for c in range(8, 113)]),
+            f'<rect x="{8 * CW}" y="{7 * CH}" width="{105 * CW}" height="{3 * CH}" fill="url(#cut)"/>']
+    return f'<g transform="translate(0 {SHOP[0]})">{"".join(out)}</g>{"".join(views)}'
+
+
 def star():
     """A four-point star turning on its long axis, each face shaded by the weight of its characters.
 
@@ -434,10 +518,14 @@ def main():
     drawn = calendar.read_text().split("<!--calendar-->")[1:2] if calendar.exists() else []
     marks = "<!--calendar-->".join(["", *(drawn or [""]), ""])
     files = {"pond-intro.svg": pond_svg(*INTRO, intro()), "pond-stack.svg": pond_svg(*REST, stack() + star()),
+             "pond-projects.svg": pond_svg(*SHOP, curtains()),
              calendar.name: pond_svg(*CALENDAR, f'<g transform="translate(0 {CALENDAR[0]})">{marks}</g>')}
     tags = [f'<img src="./assets/pond-stack.svg#stack" width="100%" align="top" alt="{STACK_ALT}">']
     tags += [f'<a href="{url}"><img src="./assets/pond-stack.svg#{view(alt)}" width="25%" align="top" alt="{alt}"></a>'
              for _, alt, url in LINKS]
+    shop = [f'<a href="https://github.com/AnubhavBayard/{repo}"><img src="./assets/pond-projects.svg#{repo}" width="33.33%" '
+            f'align="top" alt="Project: {name}{", ongoing" * ongoing}. {" ".join(about).capitalize()}."></a>'
+            for name, repo, about, ongoing, *_ in PROJECTS]
     for name, svg in files.items():
         minidom.parseString(svg)
         (ROOT / "assets" / name).write_text(svg)
@@ -446,7 +534,7 @@ def main():
     letters = {ch: text(0, 0, 1000, ch, "", "Medium")[0].split('"')[3] for ch in "0123456789,%SXabcdefghijklmnopqrstuvwxyz"}
     (ROOT / "assets/glyphs.json").write_text(json.dumps(letters, indent=0) + "\n")
     # One line, no spaces: any gap between the tags would show as a crack in the pond.
-    rows = f'<img src="./assets/pond-intro.svg" width="100%" alt="{INTRO_ALT}">', BANNER, "".join(tags), CHART
+    rows = f'<img src="./assets/pond-intro.svg" width="100%" alt="{INTRO_ALT}">', BANNER, "".join(tags), "".join(shop), CHART
     (ROOT / "README.md").write_text("\n\n".join(f'<p align="center">{row}</p>' for row in rows) + "\n")
 
 
