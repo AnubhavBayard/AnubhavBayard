@@ -1,4 +1,4 @@
-<img src="./assets/clover.webp" width="100%" alt="Clovers swaying in a beam of light on a dark forest floor">
+<img src="./assets/autumn-street.webp" width="100%" alt="Pixel art of a figure in a red kimono with an umbrella outside a Japanese tea shop, autumn leaves falling">
 
 ```aura width=846 height=380
 <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: '#08080d', borderRadius: 20, overflow: 'hidden', fontFamily: 'Inter' }}>

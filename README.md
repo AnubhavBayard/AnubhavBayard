@@ -1,4 +1,4 @@
-<img src="./assets/clover.webp" width="100%" alt="Clovers swaying in a beam of light on a dark forest floor">
+<img src="./assets/autumn-street.webp" width="100%" alt="Pixel art of a figure in a red kimono with an umbrella outside a Japanese tea shop, autumn leaves falling">
 
 ![Anubhav Bayard. Full stack, AI, open source. Scalable web, clean architecture, RAG.](./assets/readme-aura-component-0-15d15e37.svg)
 
